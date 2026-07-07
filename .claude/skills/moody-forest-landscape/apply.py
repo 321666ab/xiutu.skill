@@ -25,10 +25,11 @@ PRESET = dict(
 )
 SUFFIX = "moody"
 import argparse
+import math
 import os
 
 import numpy as np
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 RAW_EXTS = {
     ".raw", ".dng", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".srf", ".sr2",
@@ -182,6 +183,33 @@ def _save(arr, path, exif=None):
     im.save(path, **kw)
 
 
+def contact_sheet(items, path, cell=520):
+    """items: [(名字, float32 数组)]。拼成带文件名的网格,存成一张 JPEG。
+    用于一次性看完整批预览效果,省得逐张看。"""
+    n = len(items)
+    cols = math.ceil(math.sqrt(n))
+    rows = math.ceil(n / cols)
+    pad, label_h = 10, 22
+    cw, ch = cell, cell + label_h
+    sheet = Image.new("RGB", (cols * cw + pad, rows * ch + pad), (245, 245, 245))
+    draw = ImageDraw.Draw(sheet)
+    try:
+        font = ImageFont.load_default(size=15)
+    except TypeError:
+        font = ImageFont.load_default()
+    for i, (name, arr) in enumerate(items):
+        r, c = divmod(i, cols)
+        thumb = Image.fromarray((np.clip(arr, 0, 1) * 255).astype(np.uint8))
+        thumb.thumbnail((cell, cell), Image.LANCZOS)
+        x = c * cw + pad + (cell - thumb.width) // 2
+        y = r * ch + pad + label_h
+        sheet.paste(thumb, (x, y))
+        draw.text((c * cw + pad, r * ch + pad + 3), f"{i+1}. {name}",
+                  fill=(30, 30, 30), font=font)
+    sheet.save(path, quality=88)
+    print(f"联系表: {path}（共 {n} 张，编号 1-{n}）")
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -196,6 +224,7 @@ def main():
     ap.add_argument("--contrast", type=float, help="覆盖预设对比度（-100..100）")
     ap.add_argument("--grain", type=float, help="覆盖预设颗粒强度（0 为关闭）")
     ap.add_argument("--compare", action="store_true", help="同时输出左右对比图 *_compare.jpg")
+    ap.add_argument("--contact", metavar="文件", help="把这批结果拼成一张联系表 JPEG（配 --preview 批量试色最省事）")
     args = ap.parse_args()
 
     p = dict(PRESET)
@@ -204,6 +233,7 @@ def main():
         if v is not None:
             p[key] = v
 
+    sheet_items = []
     for in_path in args.inputs:
         src, exif = load_image(in_path, max_side=args.preview)
         result = grade(src, p, strength=args.strength)
@@ -211,6 +241,9 @@ def main():
         out_path = _out_path(in_path, args.output, SUFFIX, ".jpg")
         _save(result, out_path, exif=exif)
         print(f"已输出: {out_path}")
+
+        if args.contact:
+            sheet_items.append((os.path.basename(in_path), result))
 
         if args.compare:
             h, w = src.shape[:2]
@@ -220,6 +253,9 @@ def main():
             cmp_path = os.path.splitext(out_path)[0] + "_compare.jpg"
             _save(pair, cmp_path)
             print(f"对比图: {cmp_path}")
+
+    if sheet_items:
+        contact_sheet(sheet_items, args.contact)
 
 
 if __name__ == "__main__":

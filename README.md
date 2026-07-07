@@ -47,7 +47,28 @@ python3 .claude/skills/velvia-vivid-landscape/apply.py 照片.CR2 --preview 2000
 python3 .claude/skills/velvia-vivid-landscape/apply.py ~/RAW/*.CR2 -o 成片/
 ```
 
-跟 Claude 对话时也一样:让它先用 `--preview` 出小图给你看,你说"就这个",再让它出全图。这样又快又省(见下)。
+### 一句话批量试色(推荐)
+
+跟 Claude 说一句就行:
+
+```
+用滨田风预览 ~/RAW 这个文件夹的图
+```
+
+Claude 会把整批 RAW 缩图秒级处理,**拼成一张带编号的联系表**给你看(不是一张张看,省时省额度)。你回一句"3、5 留下,2 再灰一点",它对选中的图出全分辨率成片:
+
+```
+就这几张出成片
+```
+
+手动等价命令:
+
+```bash
+# 预览:整批缩图 + 拼一张联系表
+python3 apply.py ~/RAW/* --preview 1400 -o ~/RAW/_preview/ --contact ~/RAW/_preview/_sheet.jpg
+# 定稿:选中的图出全分辨率
+python3 apply.py ~/RAW/好片1.CR2 ~/RAW/好片2.CR2 -o 成片/
+```
 
 ## 依赖
 
@@ -62,4 +83,4 @@ python3 .claude/skills/hamada-airy-portrait/apply.py 照片.CR2 --preview 2000 -
 python3 .claude/skills/velvia-vivid-landscape/apply.py *.NEF -o 输出目录/
 ```
 
-通用参数:`--preview 像素`(缩图快速试色)、`--strength`(0-1 效果强度)、`--exposure`、`--saturation`、`--contrast`、`--grain`、`--compare`(输出左右对比图)。更细的特调直接改各 `apply.py` 顶部带注释的 `PRESET`。
+通用参数:`--preview 像素`(缩图快速试色)、`--contact 文件`(整批拼成一张联系表)、`--strength`(0-1 效果强度)、`--exposure`、`--saturation`、`--contrast`、`--grain`、`--compare`(输出左右对比图)。更细的特调直接改各 `apply.py` 顶部带注释的 `PRESET`。
