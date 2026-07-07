@@ -2,10 +2,11 @@
 """Velvia 浓郁风光调色 —— 富士正片风：浓烈、通透、深黑场，适合大山大水与日出日落。
 
 用法:
-  python3 apply.py 照片.jpg                  # 输出 照片_velvia.jpg
-  python3 apply.py a.jpg b.jpg -o out/       # 批量输出到目录
-  python3 apply.py 照片.jpg --strength 0.7   # 效果减弱到 70%
-  python3 apply.py 照片.jpg --compare        # 附带前后对比图
+  python3 apply.py 图片.CR2                   # RAW 直接读，输出 图片_velvia.jpg
+  python3 apply.py 图片.CR2 --preview 2000    # 先出小图快速试色（秒级）
+  python3 apply.py *.NEF -o out/              # 批量输出到目录
+  python3 apply.py 图片.ARW --strength 0.7    # 效果减弱到 70%
+  python3 apply.py 图片.DNG --compare         # 附带前后对比图
 """
 
 PRESET = dict(
@@ -25,10 +26,55 @@ PRESET = dict(
 SUFFIX = "velvia"
 import argparse
 import os
-import sys
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
+
+RAW_EXTS = {
+    ".raw", ".dng", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".srf", ".sr2",
+    ".raf", ".rw2", ".orf", ".pef", ".ptx", ".x3f", ".srw", ".3fr", ".fff",
+    ".iiq", ".mef", ".mos", ".mrw", ".dcr", ".kdc", ".erf", ".rwl",
+}
+
+
+def is_raw(path):
+    return os.path.splitext(path)[1].lower() in RAW_EXTS
+
+
+def load_image(path, max_side=None):
+    """读入任意图片，返回 (float32 RGB 0-1, exif or None)。
+    RAW 走 rawpy 去马赛克(相机白平衡 + sRGB)，JPEG/TIFF 走 Pillow。"""
+    if is_raw(path):
+        try:
+            import rawpy
+        except ImportError:
+            raise SystemExit(
+                "读取 RAW 需要 rawpy：请先运行  pip install rawpy"
+            )
+        with rawpy.imread(path) as raw:
+            rgb = raw.postprocess(
+                use_camera_wb=True,      # 用相机记录的白平衡，颜色更准
+                output_bps=16,           # 16bit 解码，调色不易断层
+                no_auto_bright=True,     # 关掉自动提亮，曝光交给预设控制
+                gamma=(2.222, 4.5),      # 标准 sRGB gamma，和 JPEG 路径同域
+            )
+        arr = rgb.astype(np.float32) / 65535.0
+        exif = None
+    else:
+        img = Image.open(path)
+        exif = img.info.get("exif")
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        arr = np.asarray(img).astype(np.float32) / 255.0
+
+    if max_side:
+        h, w = arr.shape[:2]
+        if max(h, w) > max_side:
+            scale = max_side / max(h, w)
+            im = Image.fromarray((np.clip(arr, 0, 1) * 255).astype(np.uint8))
+            im = im.resize((round(w * scale), round(h * scale)), Image.LANCZOS)
+            arr = np.asarray(im).astype(np.float32) / 255.0
+            exif = None  # 尺寸变了，原 EXIF 缩略图/尺寸不再匹配
+    return arr, exif
 
 
 def _blur(arr, radius):
@@ -41,8 +87,8 @@ def _lum(x):
     return (x[..., 0] * 0.299 + x[..., 1] * 0.587 + x[..., 2] * 0.114)[..., None]
 
 
-def grade(img, p, strength=1.0):
-    src = np.asarray(img).astype(np.float32) / 255.0
+def grade(src, p, strength=1.0):
+    """src: float32 RGB 0-1 数组。返回同形状 float32 数组。"""
     x = src.copy()
     h, w = x.shape[:2]
     short_side = min(h, w)
@@ -86,7 +132,7 @@ def grade(img, p, strength=1.0):
     factor = p["saturation"] + p["vibrance"] * (1 - np.clip(sat_now * 3, 0, 1))
     x = np.clip(l + (x - l) * factor, 0, 1)
 
-    # 7) 清晰度：大半径局部对比，风光通透感
+    # 7) 清晰度：大半径局部对比，风光通透感（半径随分辨率自适应）
     if p["clarity"]:
         base = _blur(x, radius=short_side / 50)
         x = np.clip(x + (x - base) * p["clarity"], 0, 1)
@@ -104,20 +150,22 @@ def grade(img, p, strength=1.0):
         x = x * (1 - p["vignette"] * (d ** 2.5))[..., None]
         x = np.clip(x, 0, 1)
 
-    # 10) 胶片颗粒：暗部略多、高光略少，接近真实负片
+    # 10) 胶片颗粒：暗部略多、高光略少，接近真实负片（强度随分辨率归一，大图不会看不见）
     if p["grain"]:
         rng = np.random.default_rng(7)
-        noise = rng.normal(0.0, p["grain"] / 255.0, (h, w, 1)).astype(np.float32)
+        amount = p["grain"] / 255.0 * (short_side / 1200)
+        noise = rng.normal(0.0, amount, (h, w, 1)).astype(np.float32)
         weight = 0.35 + 0.65 * (1 - _lum(x))
         x = np.clip(x + noise * weight, 0, 1)
 
-    out = src + (x - src) * strength
-    return Image.fromarray((np.clip(out, 0, 1) * 255).round().astype(np.uint8))
+    if strength != 1.0:
+        x = src + (x - src) * strength
+    return np.clip(x, 0, 1)
 
 
-def _out_path(in_path, out_arg, tag):
+def _out_path(in_path, out_arg, tag, ext):
     stem, _ = os.path.splitext(os.path.basename(in_path))
-    name = f"{stem}_{tag}.jpg"
+    name = f"{stem}_{tag}{ext}"
     if out_arg:
         if os.path.isdir(out_arg) or out_arg.endswith(os.sep):
             os.makedirs(out_arg, exist_ok=True)
@@ -126,11 +174,23 @@ def _out_path(in_path, out_arg, tag):
     return os.path.join(os.path.dirname(in_path) or ".", name)
 
 
+def _save(arr, path, exif=None):
+    im = Image.fromarray((np.clip(arr, 0, 1) * 255).round().astype(np.uint8))
+    kw = {"quality": 95, "subsampling": 0}  # 不做色度抽样，颜色过渡更干净
+    if exif:
+        kw["exif"] = exif
+    im.save(path, **kw)
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("inputs", nargs="+", help="输入图片（可多张）")
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("inputs", nargs="+", help="输入图片，支持 RAW(CR2/NEF/ARW/RAF/DNG…)、JPEG、TIFF")
     ap.add_argument("-o", "--output", help="输出文件（单张）或目录（批量）")
     ap.add_argument("--strength", type=float, default=1.0, help="整体效果强度 0-1，默认 1.0")
+    ap.add_argument("--preview", type=int, metavar="像素",
+                    help="快速预览：把长边缩到该像素再处理（如 2000），秒出，用于试色")
     ap.add_argument("--exposure", type=float, help="覆盖预设曝光（EV）")
     ap.add_argument("--saturation", type=float, help="覆盖预设饱和度（1.0 为不变）")
     ap.add_argument("--contrast", type=float, help="覆盖预设对比度（-100..100）")
@@ -145,24 +205,20 @@ def main():
             p[key] = v
 
     for in_path in args.inputs:
-        img = Image.open(in_path)
-        exif = img.info.get("exif")
-        img = ImageOps.exif_transpose(img).convert("RGB")
-        result = grade(img, p, strength=args.strength)
+        src, exif = load_image(in_path, max_side=args.preview)
+        result = grade(src, p, strength=args.strength)
 
-        out_path = _out_path(in_path, args.output, SUFFIX)
-        save_kw = {"quality": 95}
-        if exif:
-            save_kw["exif"] = exif
-        result.save(out_path, **save_kw)
+        out_path = _out_path(in_path, args.output, SUFFIX, ".jpg")
+        _save(result, out_path, exif=exif)
         print(f"已输出: {out_path}")
 
         if args.compare:
-            pair = Image.new("RGB", (img.width * 2 + 8, img.height), "white")
-            pair.paste(img, (0, 0))
-            pair.paste(result, (img.width + 8, 0))
+            h, w = src.shape[:2]
+            pair = np.ones((h, w * 2 + 8, 3), np.float32)
+            pair[:, :w] = src
+            pair[:, w + 8:] = result
             cmp_path = os.path.splitext(out_path)[0] + "_compare.jpg"
-            pair.save(cmp_path, quality=90)
+            _save(pair, cmp_path)
             print(f"对比图: {cmp_path}")
 
 

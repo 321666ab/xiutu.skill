@@ -15,7 +15,7 @@ description: 滨田英明(Hamada Hideaki)风格日系人像调色——空气感
 
 ## 使用流程
 
-1. 确认依赖:`python3 -c "import PIL, numpy"`,缺则 `pip install pillow numpy`
+1. 确认依赖:`python3 -c "import PIL, numpy, rawpy"`,缺则 `pip install pillow numpy rawpy`(`rawpy` 用于读取 RAW,只处理 JPEG/TIFF 时可不装)
 2. 对用户的照片运行(脚本与本文件同目录):
 
    ```bash
@@ -24,6 +24,21 @@ description: 滨田英明(Hamada Hideaki)风格日系人像调色——空气感
 
 3. 把 `*_compare.jpg` 对比图发给用户看效果
 4. 根据反馈调参重跑,直到满意;批量时对整个目录跑,输出用 `-o 目录/`
+
+## RAW / 大图工作流(重要)
+
+脚本能直接读 RAW(CR2/CR3/NEF/ARW/RAF/RW2/ORF/DNG…),用相机白平衡 + 16bit 解码。但 4000 万像素全分辨率处理一张要 20~50 秒,**试色时别用全图**:
+
+```bash
+# 1) 先用小图秒级试色,反复调到满意
+python3 apply.py 照片.CR2 --preview 2000 --compare
+
+# 2) 定稿后再对全分辨率跑一次(不加 --preview),批量用 -o 目录/
+python3 apply.py 照片.CR2 -o 成片/
+```
+
+- `--preview 2000`:长边缩到 2000 像素再处理,4 秒出图,专门用来试参数
+- 输出统一是高质量 JPEG(q95、无色度抽样);要在 PS/LR 里继续精修,建议在那边直接调 RAW,本工具定位是一键出成片
 
 ## 调参对照
 

@@ -33,17 +33,33 @@ Claude 会自动匹配 skill、跑出成片和对比图。接着用自然语言�
 cp -r .claude/skills/* ~/.claude/skills/
 ```
 
+## RAW 支持(4000 万像素也能直接用)
+
+脚本直接读 RAW —— `CR2/CR3 / NEF / ARW / RAF / RW2 / ORF / DNG` 等主流格式,用相机记录的白平衡 + 16bit 解码,颜色更准、调色不易断层。不用先导出 JPEG。
+
+只有一点要注意:**全分辨率一张要 20~50 秒**,所以试色时先用预览、定稿再出全图:
+
+```bash
+# 1) 小图秒级试色(长边缩到 2000),反复调参
+python3 .claude/skills/velvia-vivid-landscape/apply.py 照片.CR2 --preview 2000 --compare
+
+# 2) 满意后对全分辨率跑一次,批量整个文件夹
+python3 .claude/skills/velvia-vivid-landscape/apply.py ~/RAW/*.CR2 -o 成片/
+```
+
+跟 Claude 对话时也一样:让它先用 `--preview` 出小图给你看,你说"就这个",再让它出全图。这样又快又省(见下)。
+
 ## 依赖
 
-Python 3 + `pillow` + `numpy`(Claude 会自动检查并安装)。
+Python 3 + `pillow` + `numpy` +(读 RAW 需要)`rawpy`。Claude 会自动检查并安装;只处理 JPEG/TIFF 可以不装 rawpy。
 
 ## 手动运行
 
-每个 skill 目录下的 `apply.py` 也可以直接跑,不经过 Claude:
+每个 skill 目录下的 `apply.py` 都能直接跑,不经过 Claude(这样**完全不消耗对话额度**):
 
 ```bash
-python3 .claude/skills/hamada-airy-portrait/apply.py 照片.jpg --compare
-python3 .claude/skills/velvia-vivid-landscape/apply.py *.jpg -o 输出目录/
+python3 .claude/skills/hamada-airy-portrait/apply.py 照片.CR2 --preview 2000 --compare
+python3 .claude/skills/velvia-vivid-landscape/apply.py *.NEF -o 输出目录/
 ```
 
-通用参数:`--strength`(0-1 效果强度)、`--exposure`、`--saturation`、`--contrast`、`--grain`、`--compare`(输出左右对比图)。更细的特调直接改各 `apply.py` 顶部带注释的 `PRESET`。
+通用参数:`--preview 像素`(缩图快速试色)、`--strength`(0-1 效果强度)、`--exposure`、`--saturation`、`--contrast`、`--grain`、`--compare`(输出左右对比图)。更细的特调直接改各 `apply.py` 顶部带注释的 `PRESET`。
