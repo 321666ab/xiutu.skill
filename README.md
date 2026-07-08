@@ -6,6 +6,8 @@
 
 ## 风格一览
 
+四个**风格引擎**,各自可单独用:
+
 | Skill | 风格 | 适合 |
 |---|---|---|
 | `hamada-airy-portrait` | 滨田英明风日系人像:空气感、轻过曝、低反差、奶油高光、Portra 颗粒 | 人像、亲子、日常 |
@@ -13,7 +15,33 @@
 | `teal-orange-cinema-landscape` | 电影感青橙:阴影青蓝、高光暖橙、灰底、轻暗角 | 海岸、黄昏、公路 |
 | `moody-forest-landscape` | 暗调森系:低明度、雾感墨绿、哑光黑 | 森林、阴天山地、雾雨 |
 
-## 用法
+外加一个**自动调度**(推荐入口):
+
+| Skill | 作用 |
+|---|---|
+| `xiutu-autopilot` | 看整批缩略图,逐张判断该用哪种风格 + 每张的微调,然后全自动本地出片 |
+
+## 全自动修图(推荐)
+
+一句话把一整个文件夹交给 Claude:
+
+```
+帮我把 ~/RAW 这批照片自动修好
+```
+
+Claude 会:①把整批 RAW 解码成**一张联系表**;②逐张判读——这张人像欠曝就 `滨田+提亮`,那张雪山就 `Velvia`,黄昏海岸就 `青橙`;③写成 recipe,**全自动本地全分辨率出片**到 `成片/`;④给你一张成片联系表抽查。全程只看两张拼图,不逐张烧 token。
+
+不满意就自然语言改:"第 3 张太暗、换暗调",它只重跑那一张。
+
+手动等价命令:
+
+```bash
+python3 .claude/skills/xiutu-autopilot/xiutu.py thumbs ~/RAW --work ~/RAW/_xiutu_work
+# (Claude 看 _contactsheet.jpg 写出 recipe.json 后)
+python3 .claude/skills/xiutu-autopilot/xiutu.py render ~/RAW/_xiutu_work/recipe.json --sheet
+```
+
+## 指定风格用法
 
 在本仓库目录里启动 Claude Code,然后直接说:
 
